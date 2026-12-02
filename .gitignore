@@ -1,6 +1,5 @@
 __pycache__/
 *.pyc
-aluga.db
 coleta.log
 dados/*.csv
 .claude/settings.local.json

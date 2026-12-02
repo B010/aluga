@@ -19,4 +19,4 @@ Abra http://localhost:8000.
 - `csv`: importa planilhas de `dados/*.csv` com as colunas de `db.CAMPOS`.
 - `exemplo`: dados simulados (não reais).
 
-O banco (`aluga.db`) não é versionado; gere-o rodando o coletor.
+O banco `aluga.db` já vem com a última coleta; rode o coletor para atualizar.
