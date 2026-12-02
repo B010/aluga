@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aluga — base de preços</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--tx:#1d2330;--mut:#6b7280;--ac:#2563eb;--ok:#16a34a;--bd:#e5e7eb}
+  *{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+  header{padding:18px 24px;background:var(--card);border-bottom:1px solid var(--bd)}
+  h1{margin:0;font-size:20px}header p{margin:2px 0 0;color:var(--mut)}
+  main{display:grid;grid-template-columns:280px 1fr;gap:20px;padding:20px 24px;max-width:1300px;margin:auto}
+  aside,section{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px}
+  label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+  select,input[type=number]{width:100%;padding:7px;border:1px solid var(--bd);border-radius:6px;font:inherit}
+  .chk label{display:flex;gap:8px;align-items:center;color:var(--tx);margin:6px 0}
+  .row{display:flex;gap:8px}
+  .kpi{display:flex;gap:24px;margin-bottom:14px;flex-wrap:wrap}.kpi b{display:block;font-size:22px}.kpi span{color:var(--mut);font-size:13px}
+  table{width:100%;border-collapse:collapse}th,td{padding:7px 8px;border-bottom:1px solid var(--bd);text-align:right;font-variant-numeric:tabular-nums}
+  th:first-child,td:first-child{text-align:left}th{font-size:12px;color:var(--mut);cursor:pointer;user-select:none}
+  tr.b{cursor:pointer}tr.b:hover{background:#f0f4ff}
+  .bar{height:8px;background:#dbe5ff;border-radius:4px;position:relative;min-width:120px}
+  .bar i{position:absolute;height:100%;background:var(--ac);border-radius:4px}
+  .tag{font-size:11px;padding:1px 6px;border-radius:9px;background:#eef;color:#334}
+  .aviso{background:#fff7e6;border:1px solid #fde3a7;padding:8px 12px;border-radius:8px;font-size:13px;margin-bottom:12px}
+  #det td{font-size:13px}
+  #mapa{height:440px;border-radius:8px;border:1px solid var(--bd);margin-bottom:14px}
+  .maptop{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px}
+  .maptop select{width:auto}
+  .leg{background:#fff;padding:8px 10px;border-radius:6px;font-size:12px;line-height:18px;box-shadow:0 1px 4px #0003}
+  .leg i{display:inline-block;width:14px;height:12px;margin-right:6px;vertical-align:middle}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h1>Aluga</h1><p>Qual região cabe no seu bolso? Base de preços de aluguel por bairro.</p></header>
+<main>
+<aside>
+  <label>Cidade</label><select id="cidade"></select>
+  <label>Região</label><select id="regiao"><option value="">Todas</option></select>
+  <label>Tipo</label><select id="tipo"><option value="">Todos</option><option>apartamento</option><option>studio</option><option>casa</option></select>
+  <label>Quartos</label><select id="quartos"><option value="">Qualquer</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4+</option></select>
+  <label>Vagas (mín.)</label><select id="vagas"><option value="">Qualquer</option><option value="1">1+</option><option value="2">2+</option></select>
+  <label>Área (m²)</label><div class="row"><input id="area_min" type="number" placeholder="mín"><input id="area_max" type="number" placeholder="máx"></div>
+  <label>Orçamento total/mês (R$)</label><input id="orcamento" type="number" placeholder="ex.: 3500" step="100">
+  <div class="chk">
+    <label><input type="checkbox" id="mobiliado"> Mobiliado</label>
+    <label><input type="checkbox" id="pet"> Aceita pet</label>
+    <label><input type="checkbox" id="metro"> Perto do metrô</label>
+  </div>
+  <p id="fontes" style="font-size:12px;color:var(--mut);margin-top:16px"></p>
+</aside>
+<section>
+  <div id="aviso"></div>
+  <div class="kpi" id="kpi"></div>
+  <div class="maptop"><b>Mapa por distrito</b>
+    <select id="metrica"><option value="total_mediano">Total mensal (mediana)</option><option value="aluguel_mediano">Aluguel (mediana)</option><option value="m2_mediano">R$/m²</option><option value="pct_no_orcamento">% no orçamento</option></select></div>
+  <div id="mapa"></div>
+  <table><thead><tr>
+    <th data-k="bairro">Bairro</th><th data-k="n">Anúncios</th><th data-k="aluguel_mediano">Aluguel (mediana)</th>
+    <th data-k="total_mediano">Total c/ cond.+IPTU</th><th>Faixa (25%–75%)</th><th data-k="m2_mediano">R$/m²</th><th data-k="pct_no_orcamento">Cabe no orçamento</th>
+  </tr></thead><tbody id="tb"></tbody></table>
+  <div id="det"></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id), brl=v=>v==null?'–':'R$ '+Math.round(v).toLocaleString('pt-BR');
+const campos=['cidade','regiao','tipo','quartos','vagas','area_min','area_max','orcamento','mobiliado','pet','metro'];
+let meta, dados=[], ord={k:'total_mediano',asc:true};
+
+async function init(){
+  meta=await (await fetch('/api/cidades')).json();
+  $('cidade').innerHTML=Object.keys(meta.cidades).map(c=>`<option>${c}</option>`).join('')||'<option>São Paulo</option>';
+  $('fontes').innerHTML='Fontes: '+meta.fontes.map(f=>`${f.fonte} (${f.n}, ${f.ultima.slice(0,10)})`).join(', ');
+  $('aviso').innerHTML=meta.fontes.some(f=>f.fonte==='exemplo')?'<div class="aviso">⚠ Incluindo dados <b>simulados</b> (fonte “exemplo”). Substitua por dados reais rodando os coletores.</div>':'';
+  regioes(); campos.forEach(c=>$(c).addEventListener('change',c==='cidade'?()=>{regioes();carregar()}:carregar));
+  document.querySelectorAll('th[data-k]').forEach(th=>th.onclick=()=>{ord={k:th.dataset.k,asc:ord.k===th.dataset.k?!ord.asc:true};render()});
+  carregar();
+}
+function regioes(){ $('regiao').innerHTML='<option value="">Todas</option>'+(meta.cidades[$('cidade').value]||[]).filter(Boolean).map(r=>`<option>${r}</option>`).join(''); }
+async function carregar(){
+  const q=new URLSearchParams();
+  campos.forEach(c=>{const e=$(c);const v=e.type==='checkbox'?(e.checked?'true':''):e.value;if(v)q.set(c,v)});
+  const r=await (await fetch('/api/precos?'+q)).json(); dados=r.bairros; $('det').innerHTML='';
+  const orc=+$('orcamento').value, cabem=orc?dados.filter(b=>b.total_mediano<=orc).length:null;
+  $('kpi').innerHTML=`<div><b>${r.n}</b><span>anúncios</span></div><div><b>${brl(r.total_mediano_geral)}</b><span>total mediano</span></div>`+
+    (orc?`<div><b>${cabem}/${dados.length}</b><span>bairros com mediana no orçamento</span></div>`:'');
+  render(); pintar();
+}
+
+// ---------- mapa ----------
+const GEO_URL='https://raw.githubusercontent.com/codigourbano/distritos-sp/master/distritos-sp.geojson';
+const norm=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().trim();
+// bairros que não são distritos oficiais → distrito onde ficam
+const BAIRRO_DISTRITO={'VILA OLIMPIA':'ITAIM BIBI','BROOKLIN':'CAMPO BELO','VILA MADALENA':'PINHEIROS'};
+const CORES=['#c7ddfb','#93c5fd','#3b82f6','#1d4ed8','#172554'];
+let mapa, camada, legenda, geo;
+async function initMapa(){
+  mapa=L.map('mapa',{scrollWheelZoom:false}).setView([-23.6,-46.63],10);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap',opacity:.5}).addTo(mapa);
+  legenda=L.control({position:'bottomright'}); legenda.onAdd=()=>L.DomUtil.create('div','leg'); legenda.addTo(mapa);
+  $('metrica').onchange=pintar;
+  try{ geo=await (await fetch(GEO_URL)).json(); pintar(); }
+  catch(e){ $('mapa').insertAdjacentHTML('beforeend','<p style="padding:10px">Não foi possível carregar os distritos.</p>'); }
+}
+function porDistrito(){
+  // agrega bairros por distrito (média ponderada pelo nº de anúncios)
+  const m=$('metrica').value, acc={};
+  dados.forEach(b=>{ if(b[m]==null||b.n<5) return; const d=BAIRRO_DISTRITO[norm(b.bairro)]||norm(b.bairro);
+    const a=acc[d]??={s:0,n:0,bairros:[]}; a.s+=b[m]*b.n; a.n+=b.n; a.bairros.push(b.bairro); });
+  Object.values(acc).forEach(a=>a.v=a.s/a.n); return acc;
+}
+function pintar(){
+  if(!geo||!mapa) return;
+  const m=$('metrica').value, agg=porDistrito(), vals=Object.values(agg).map(a=>a.v).sort((a,b)=>a-b);
+  const q=[.2,.4,.6,.8].map(p=>vals[Math.floor(p*(vals.length-1))]);
+  const cor=v=>v==null?'#e5e7eb':CORES[q.filter(x=>v>x).length];
+  const fmt=v=>m==='m2_mediano'?'R$ '+v.toFixed(0)+'/m²':m==='pct_no_orcamento'?Math.round(v)+'%':brl(v);
+  if(camada) mapa.removeLayer(camada);
+  camada=L.geoJSON(geo,{
+    style:f=>{const v=agg[norm(f.properties.ds_nome)]?.v;return {fillColor:cor(v),weight:.6,color:'#fff',fillOpacity:v==null?.25:.85}},
+    onEachFeature:(f,l)=>{ const a=agg[norm(f.properties.ds_nome)];
+      l.bindTooltip(`<b>${f.properties.ds_nome}</b><br>`+(a?`${fmt(a.v)} · ${a.n} anúncios`:'sem dados'),{sticky:true});
+      if(a) l.on('click',()=>detalhe(a.bairros[0]));
+      l.on('mouseover',()=>l.setStyle({weight:2,color:'#111'})); l.on('mouseout',()=>camada.resetStyle(l)); }
+  }).addTo(mapa);
+  const lim=[vals[0],...q,vals[vals.length-1]];
+  legenda.getContainer().innerHTML=vals.length?CORES.map((c,i)=>`<i style="background:${c}"></i>${fmt(lim[i])} – ${fmt(lim[i+1])}`).join('<br>')+'<br><i style="background:#e5e7eb"></i>sem dados':'sem dados';
+}
+
+function render(){
+  const s=[...dados].sort((a,b)=>{const x=a[ord.k],y=b[ord.k];return (x>y?1:x<y?-1:0)*(ord.asc?1:-1)});
+  const max=Math.max(...dados.map(b=>b.p75),1);
+  $('tb').innerHTML=s.map(b=>`<tr class="b" data-b="${b.bairro}"><td>${b.bairro} <span class="tag">${b.regiao||''}</span>${b.n<5?' <span class="tag" style="background:#fde68a">poucos dados</span>':''}</td><td>${b.n}</td>
+    <td>${brl(b.aluguel_mediano)}</td><td><b>${brl(b.total_mediano)}</b></td>
+    <td><div class="bar" title="${brl(b.p25)} – ${brl(b.p75)}"><i style="left:${b.p25/max*100}%;width:${(b.p75-b.p25)/max*100}%"></i></div></td>
+    <td>${b.m2_mediano??'–'}</td><td style="color:${b.pct_no_orcamento>=50?'var(--ok)':'inherit'}">${b.pct_no_orcamento==null?'–':b.pct_no_orcamento+'%'}</td></tr>`).join('')
+    ||'<tr><td colspan=7>Nenhum anúncio com esses filtros.</td></tr>';
+  document.querySelectorAll('tr.b').forEach(tr=>tr.onclick=()=>detalhe(tr.dataset.b));
+}
+async function detalhe(bairro){
+  const l=await (await fetch(`/api/anuncios?cidade=${encodeURIComponent($('cidade').value)}&bairro=${encodeURIComponent(bairro)}&limite=15`)).json();
+  $('det').innerHTML=`<h3>${bairro} — anúncios mais baratos</h3><table><tr><th>Tipo</th><th>m²</th><th>Quartos</th><th>Vagas</th><th>Aluguel</th><th>Total</th><th>Fonte</th></tr>`+
+    l.map(a=>`<tr><td>${a.tipo}${a.mobiliado?' · mobiliado':''}${a.aceita_pet?' · pet':''}</td><td>${a.area_m2??'–'}</td><td>${a.quartos??'–'}</td><td>${a.vagas??'–'}</td><td>${brl(a.aluguel)}</td><td>${brl(a.total)}</td><td>${a.url?`<a href="${a.url}" target="_blank">${a.fonte}</a>`:a.fonte}</td></tr>`).join('')+'</table>';
+  $('det').scrollIntoView({behavior:'smooth'});
+}
+initMapa(); init();
+</script>
+</body>
+</html>

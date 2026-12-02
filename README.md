@@ -1,0 +1,22 @@
+# Aluga
+
+Base de preços de aluguel por bairro/distrito, começando por São Paulo.
+Mapa da cidade pintado por valor mediano, filtros (quartos, vagas, área, mobiliado, pet, metrô) e simulação de orçamento.
+
+## Rodar
+
+```
+pip install fastapi uvicorn
+python coletar.py quintoandar   # coleta anúncios reais (~30 min)
+python -m uvicorn app:app --port 8000
+```
+
+Abra http://localhost:8000.
+
+## Fontes
+
+- `quintoandar`: páginas públicas de busca do QuintoAndar (permitidas no robots.txt), 1 requisição a cada 2s. Uso pessoal/estudo — respeite os termos de uso do site.
+- `csv`: importa planilhas de `dados/*.csv` com as colunas de `db.CAMPOS`.
+- `exemplo`: dados simulados (não reais).
+
+O banco (`aluga.db`) não é versionado; gere-o rodando o coletor.
