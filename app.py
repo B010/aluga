@@ -7,8 +7,10 @@ import db
 app = FastAPI(title="Aluga — base de preços de aluguel")
 
 
-def _filtrar(cidade, regiao, tipo, quartos, vagas, mobiliado, pet, metro, area_min, area_max):
+def _where(cidade, regiao=None, tipo=None, quartos=None, vagas=None, mobiliado=False,
+           pet=False, metro=False, area_min=None, area_max=None, bairros=None):
     where, args = ["cidade = ?"], [cidade]
+    if bairros: where.append(f"bairro IN ({','.join('?' * len(bairros))})"); args += bairros
     if regiao: where.append("regiao = ?"); args.append(regiao)
     if tipo: where.append("tipo = ?"); args.append(tipo)
     if quartos: where.append("quartos >= ?" if quartos >= 4 else "quartos = ?"); args.append(quartos)
@@ -18,8 +20,13 @@ def _filtrar(cidade, regiao, tipo, quartos, vagas, mobiliado, pet, metro, area_m
     if metro: where.append("perto_metro = 1")
     if area_min: where.append("area_m2 >= ?"); args.append(area_min)
     if area_max: where.append("area_m2 <= ?"); args.append(area_max)
+    return " AND ".join(where), args
+
+
+def _filtrar(*a, **k):
+    sql, args = _where(*a, **k)
     con = db.conectar()
-    rows = [dict(r) for r in con.execute(f"SELECT * FROM anuncios WHERE {' AND '.join(where)}", args)]
+    rows = [dict(r) for r in con.execute(f"SELECT * FROM anuncios WHERE {sql}", args)]
     con.close()
     return rows
 
@@ -73,14 +80,36 @@ def precos(cidade: str = "São Paulo", regiao: str | None = None, tipo: str | No
             "total_mediano_geral": round(median(r["total"] for r in rows)) if rows else None}
 
 
+ORDENS = {
+    "total_asc": "total ASC", "total_desc": "total DESC",
+    "m2_asc": "(aluguel * 1.0 / NULLIF(area_m2, 0)) ASC",
+    "m2_desc": "(aluguel * 1.0 / NULLIF(area_m2, 0)) DESC",
+    "area_desc": "area_m2 DESC",
+}
+
+
 @app.get("/api/anuncios")
-def anuncios(cidade: str = "São Paulo", bairro: str = "", limite: int = 50):
+def anuncios(cidade: str = "São Paulo", bairro: list[str] = Query(default=[]),
+             regiao: str | None = None, tipo: str | None = None, quartos: int | None = None,
+             vagas: int | None = None, mobiliado: bool = False, pet: bool = False,
+             metro: bool = False, area_min: float | None = None, area_max: float | None = None,
+             sem_filtros: bool = Query(False, description="ignora todos os filtros (só distrito)"),
+             ordem: str = "total_asc", pagina: int = Query(1, ge=1),
+             por_pagina: int = Query(20, ge=1, le=100)):
+    if sem_filtros:
+        sql, args = _where(cidade, bairros=bairro)
+    else:
+        sql, args = _where(cidade, regiao, tipo, quartos, vagas, mobiliado, pet, metro,
+                           area_min, area_max, bairros=bairro)
     con = db.conectar()
-    r = [dict(x) for x in con.execute(
-        "SELECT *, aluguel+COALESCE(condominio,0)+COALESCE(iptu,0) total FROM anuncios "
-        "WHERE cidade=? AND bairro=? ORDER BY total LIMIT ?", (cidade, bairro, limite))]
+    total = con.execute(f"SELECT COUNT(*) FROM anuncios WHERE {sql}", args).fetchone()[0]
+    itens = [dict(x) for x in con.execute(
+        f"SELECT *, aluguel+COALESCE(condominio,0)+COALESCE(iptu,0) total FROM anuncios WHERE {sql} "
+        f"ORDER BY {ORDENS.get(ordem, ORDENS['total_asc'])}, id_externo LIMIT ? OFFSET ?",
+        args + [por_pagina, (pagina - 1) * por_pagina])]
     con.close()
-    return r
+    return {"total": total, "pagina": pagina, "por_pagina": por_pagina,
+            "paginas": max(1, -(-total // por_pagina)), "itens": itens}
 
 
 app.mount("/", StaticFiles(directory="static", html=True), name="static")

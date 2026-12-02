@@ -24,7 +24,19 @@
   .bar i{position:absolute;height:100%;background:var(--ac);border-radius:4px}
   .tag{font-size:11px;padding:1px 6px;border-radius:9px;background:#eef;color:#334}
   .aviso{background:#fff7e6;border:1px solid #fde3a7;padding:8px 12px;border-radius:8px;font-size:13px;margin-bottom:12px}
-  #det td{font-size:13px}
+  #modal{position:fixed;inset:0;background:#0007;display:none;align-items:center;justify-content:center;z-index:2000;padding:16px}
+  #modal.on{display:flex}
+  .mbox{background:var(--card);border-radius:12px;width:min(1000px,100%);max-height:92vh;display:flex;flex-direction:column;box-shadow:0 10px 40px #0005}
+  .mhead{padding:14px 18px;border-bottom:1px solid var(--bd);display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+  .mhead h2{margin:0;font-size:18px}.mhead small{color:var(--mut)}
+  .mx{border:0;background:none;font-size:26px;cursor:pointer;line-height:1;color:var(--mut)}
+  .mtools{padding:10px 18px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--bd);font-size:13px}
+  .mtools select{width:auto;padding:4px}
+  .mbody{overflow:auto;padding:0 18px;min-height:120px}.mbody table{margin:8px 0}.mbody td{font-size:13px}
+  .mfoot{padding:10px 18px;border-top:1px solid var(--bd);display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px}
+  .mfoot button{padding:5px 12px;border:1px solid var(--bd);background:#fff;border-radius:6px;cursor:pointer}
+  .mfoot button:disabled{opacity:.4;cursor:default}
+  .tgl{display:flex;gap:6px;align-items:center;cursor:pointer;margin:0;color:var(--tx)}
   #mapa{height:440px;border-radius:8px;border:1px solid var(--bd);margin-bottom:14px}
   .maptop{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px}
   .maptop select{width:auto}
@@ -61,9 +73,18 @@
     <th data-k="bairro">Bairro</th><th data-k="n">Anúncios</th><th data-k="aluguel_mediano">Aluguel (mediana)</th>
     <th data-k="total_mediano">Total c/ cond.+IPTU</th><th>Faixa (25%–75%)</th><th data-k="m2_mediano">R$/m²</th><th data-k="pct_no_orcamento">Cabe no orçamento</th>
   </tr></thead><tbody id="tb"></tbody></table>
-  <div id="det"></div>
 </section>
 </main>
+<div id="modal"><div class="mbox" role="dialog" aria-modal="true">
+  <div class="mhead"><div><h2 id="mtitulo"></h2><small id="msub"></small></div><button class="mx" id="mfechar" title="Fechar">&times;</button></div>
+  <div class="mtools">
+    <label class="tgl"><input type="checkbox" id="msemfiltro"> Ignorar filtros e ver todos os anúncios do distrito</label>
+    <span>Ordenar: <select id="mordem"><option value="total_asc">Menor total</option><option value="total_desc">Maior total</option><option value="m2_asc">Menor R$/m²</option><option value="m2_desc">Maior R$/m²</option><option value="area_desc">Maior área</option></select></span>
+    <span>Por página: <select id="mpp"><option>10</option><option selected>20</option><option>50</option><option>100</option></select></span>
+  </div>
+  <div class="mbody" id="mcorpo"></div>
+  <div class="mfoot"><span id="minfo"></span><span><button id="mprev">&lsaquo; Anterior</button> <span id="mpag"></span> <button id="mnext">Próxima &rsaquo;</button></span></div>
+</div></div>
 <script>
 const $=id=>document.getElementById(id), brl=v=>v==null?'–':'R$ '+Math.round(v).toLocaleString('pt-BR');
 const campos=['cidade','regiao','tipo','quartos','vagas','area_min','area_max','orcamento','mobiliado','pet','metro'];
@@ -82,7 +103,7 @@ function regioes(){ $('regiao').innerHTML='<option value="">Todas</option>'+(met
 async function carregar(){
   const q=new URLSearchParams();
   campos.forEach(c=>{const e=$(c);const v=e.type==='checkbox'?(e.checked?'true':''):e.value;if(v)q.set(c,v)});
-  const r=await (await fetch('/api/precos?'+q)).json(); dados=r.bairros; $('det').innerHTML='';
+  const r=await (await fetch('/api/precos?'+q)).json(); dados=r.bairros; 
   const orc=+$('orcamento').value, cabem=orc?dados.filter(b=>b.total_mediano<=orc).length:null;
   $('kpi').innerHTML=`<div><b>${r.n}</b><span>anúncios</span></div><div><b>${brl(r.total_mediano_geral)}</b><span>total mediano</span></div>`+
     (orc?`<div><b>${cabem}/${dados.length}</b><span>bairros com mediana no orçamento</span></div>`:'');
@@ -122,7 +143,7 @@ function pintar(){
     style:f=>{const v=agg[norm(f.properties.ds_nome)]?.v;return {fillColor:cor(v),weight:.6,color:'#fff',fillOpacity:v==null?.25:.85}},
     onEachFeature:(f,l)=>{ const a=agg[norm(f.properties.ds_nome)];
       l.bindTooltip(`<b>${f.properties.ds_nome}</b><br>`+(a?`${fmt(a.v)} · ${a.n} anúncios`:'sem dados'),{sticky:true});
-      if(a) l.on('click',()=>detalhe(a.bairros[0]));
+      l.on('click',()=>detalhe(f.properties.ds_nome,a?a.bairros:[f.properties.ds_nome]));
       l.on('mouseover',()=>l.setStyle({weight:2,color:'#111'})); l.on('mouseout',()=>camada.resetStyle(l)); }
   }).addTo(mapa);
   const lim=[vals[0],...q,vals[vals.length-1]];
@@ -139,12 +160,45 @@ function render(){
     ||'<tr><td colspan=7>Nenhum anúncio com esses filtros.</td></tr>';
   document.querySelectorAll('tr.b').forEach(tr=>tr.onclick=()=>detalhe(tr.dataset.b));
 }
-async function detalhe(bairro){
-  const l=await (await fetch(`/api/anuncios?cidade=${encodeURIComponent($('cidade').value)}&bairro=${encodeURIComponent(bairro)}&limite=15`)).json();
-  $('det').innerHTML=`<h3>${bairro} — anúncios mais baratos</h3><table><tr><th>Tipo</th><th>m²</th><th>Quartos</th><th>Vagas</th><th>Aluguel</th><th>Total</th><th>Fonte</th></tr>`+
-    l.map(a=>`<tr><td>${a.tipo}${a.mobiliado?' · mobiliado':''}${a.aceita_pet?' · pet':''}</td><td>${a.area_m2??'–'}</td><td>${a.quartos??'–'}</td><td>${a.vagas??'–'}</td><td>${brl(a.aluguel)}</td><td>${brl(a.total)}</td><td>${a.url?`<a href="${a.url}" target="_blank">${a.fonte}</a>`:a.fonte}</td></tr>`).join('')+'</table>';
-  $('det').scrollIntoView({behavior:'smooth'});
+// ---------- modal de anúncios ----------
+let M = {bairros: [], nome: '', pagina: 1};
+function filtrosAtivos() {
+  const q = new URLSearchParams();
+  campos.filter(c => c !== 'orcamento' && c !== 'cidade').forEach(c => {
+    const e = $(c); const v = e.type === 'checkbox' ? (e.checked ? 'true' : '') : e.value; if (v) q.set(c, v);
+  });
+  return q;
 }
+function resumoFiltros() {
+  const e = [...filtrosAtivos().entries()];
+  return e.length ? e.map(([k, v]) => v === 'true' ? k : `${k}: ${v}`).join(' · ') : 'nenhum';
+}
+function detalhe(nome, bairros) {
+  M = {nome, bairros: bairros || [nome], pagina: 1};
+  $('msemfiltro').checked = false; $('modal').classList.add('on'); carregarModal();
+}
+async function carregarModal() {
+  const q = filtrosAtivos(); q.set('cidade', $('cidade').value); M.bairros.forEach(b => q.append('bairro', b));
+  if ($('msemfiltro').checked) q.set('sem_filtros', 'true');
+  q.set('ordem', $('mordem').value); q.set('pagina', M.pagina); q.set('por_pagina', $('mpp').value);
+  const r = await (await fetch('/api/anuncios?' + q)).json();
+  if (M.pagina > r.paginas) { M.pagina = r.paginas; return carregarModal(); }
+  $('mtitulo').textContent = M.nome;
+  $('msub').textContent = $('msemfiltro').checked ? 'Sem filtros — todos os anúncios do distrito' : 'Filtros ativos: ' + resumoFiltros();
+  $('mcorpo').innerHTML = r.itens.length ? `<table><thead><tr><th>Tipo</th><th>m²</th><th>Quartos</th><th>Vagas</th><th>Aluguel</th><th>Cond.+IPTU</th><th>Total</th><th>R$/m²</th><th>Bairro</th><th>Anúncio</th></tr></thead><tbody>` +
+    r.itens.map(a => `<tr><td>${a.tipo || '–'}${a.mobiliado ? ' · mob.' : ''}${a.aceita_pet ? ' · pet' : ''}${a.perto_metro ? ' · metrô' : ''}</td><td>${a.area_m2 ?? '–'}</td><td>${a.quartos ?? '–'}</td><td>${a.vagas ?? '–'}</td><td>${brl(a.aluguel)}</td><td>${brl((a.condominio || 0) + (a.iptu || 0))}</td><td><b>${brl(a.total)}</b></td><td>${a.area_m2 ? Math.round(a.aluguel / a.area_m2) : '–'}</td><td>${a.sub_bairro || a.bairro}</td><td>${a.url ? `<a href="${a.url}" target="_blank" rel="noopener">${a.fonte} ↗</a>` : a.fonte}</td></tr>`).join('') + '</tbody></table>'
+    : '<p style="padding:20px 0">Nenhum anúncio com esses filtros. Marque “Ignorar filtros” para ver todos.</p>';
+  const ini = r.total ? (r.pagina - 1) * r.por_pagina + 1 : 0, fim = Math.min(r.total, r.pagina * r.por_pagina);
+  $('minfo').textContent = `${ini}–${fim} de ${r.total} anúncios`; $('mpag').textContent = `Página ${r.pagina} de ${r.paginas}`;
+  $('mprev').disabled = r.pagina <= 1; $('mnext').disabled = r.pagina >= r.paginas;
+  $('mcorpo').scrollTop = 0;
+}
+const fecharModal = () => $('modal').classList.remove('on');
+$('mfechar').onclick = fecharModal; $('modal').onclick = e => { if (e.target.id === 'modal') fecharModal(); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') fecharModal(); });
+$('mprev').onclick = () => { M.pagina--; carregarModal(); }; $('mnext').onclick = () => { M.pagina++; carregarModal(); };
+$('msemfiltro').onchange = () => { M.pagina = 1; carregarModal(); };
+$('mordem').onchange = $('mpp').onchange = () => { M.pagina = 1; carregarModal(); };
 initMapa(); init();
 </script>
 </body>
