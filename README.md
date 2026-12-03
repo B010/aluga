@@ -4,7 +4,9 @@
 
 👉 **[Abre aí e testa: b010.github.io/aluga](https://b010.github.io/aluga/)**
 
-Sabe quando você quer alugar um lugar e fica abrindo mil anúncios pra tentar entender quanto custa morar em cada canto? Então. Fiz o Aluga pra isso: um mapa pintado pelo preço, e você bate o olho e já vê onde dá pra morar e onde só sonhando. 😅
+Eu fiz o Aluga porque **quero me mudar** e nenhuma plataforma de aluguel me entrega análise suficiente pra definir regiões. Elas mostram anúncio por anúncio, mas eu queria saber antes *onde* procurar.
+
+Então fiz um mapa pintado pelo preço: você bate o olho e já vê onde dá pra morar e onde só sonhando. 😅
 
 Começou só com São Paulo capital, depois foi pra Grande SP e desceu a serra até a praia.
 
