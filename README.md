@@ -24,3 +24,7 @@ Abra http://localhost:8000.
 - `exemplo`: dados simulados (não reais).
 
 O banco `aluga.db` já vem com a última coleta; rode o coletor para atualizar.
+
+## Publicar
+
+`python exportar.py` gera a versão estática em `docs/`, servida pelo GitHub Pages. Depois, commit e push.

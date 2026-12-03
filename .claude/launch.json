@@ -1,6 +1,29 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "aluga", "runtimeExecutable": "python", "runtimeArgs": ["-m", "uvicorn", "app:app", "--port", "8000"], "port": 8000 }
+    {
+      "name": "aluga",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app:app",
+        "--port",
+        "8000"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "aluga-estatico",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8010",
+        "-d",
+        "docs"
+      ],
+      "port": 8010
+    }
   ]
 }
