@@ -37,7 +37,7 @@
   .mfoot button{padding:5px 12px;border:1px solid var(--bd);background:#fff;border-radius:6px;cursor:pointer}
   .mfoot button:disabled{opacity:.4;cursor:default}
   .tgl{display:flex;gap:6px;align-items:center;cursor:pointer;margin:0;color:var(--tx)}
-  #mapa{height:440px;border-radius:8px;border:1px solid var(--bd);margin-bottom:14px}
+  #mapa{height:min(75vh,700px);border-radius:8px;border:1px solid var(--bd);margin-bottom:14px}
   .maptop{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px}
   .maptop select{width:auto}
   .leg{background:#fff;padding:8px 10px;border-radius:6px;font-size:12px;line-height:18px;box-shadow:0 1px 4px #0003}
@@ -66,7 +66,7 @@
 <section>
   <div id="aviso"></div>
   <div class="kpi" id="kpi"></div>
-  <div class="maptop"><b>Mapa por distrito</b>
+  <div class="maptop"><b>Mapa por distrito e município</b>
     <select id="metrica"><option value="total_mediano">Total mensal (mediana)</option><option value="aluguel_mediano">Aluguel (mediana)</option><option value="m2_mediano">R$/m²</option><option value="pct_no_orcamento">% no orçamento</option></select></div>
   <div id="mapa"></div>
   <table><thead><tr>
@@ -92,7 +92,7 @@ let meta, dados=[], ord={k:'total_mediano',asc:true};
 
 async function init(){
   meta=await (await fetch('/api/cidades')).json();
-  $('cidade').innerHTML=Object.keys(meta.cidades).map(c=>`<option>${c}</option>`).join('')||'<option>São Paulo</option>';
+  $('cidade').innerHTML=Object.keys(meta.cidades).map(c=>`<option value="${c}">${c==='São Paulo'?'Grande São Paulo':c}</option>`).join('')||'<option>São Paulo</option>';
   $('fontes').innerHTML='Fontes: '+meta.fontes.map(f=>`${f.fonte} (${f.n}, ${f.ultima.slice(0,10)})`).join(', ');
   $('aviso').innerHTML=meta.fontes.some(f=>f.fonte==='exemplo')?'<div class="aviso">⚠ Incluindo dados <b>simulados</b> (fonte “exemplo”). Substitua por dados reais rodando os coletores.</div>':'';
   regioes(); campos.forEach(c=>$(c).addEventListener('change',c==='cidade'?()=>{regioes();carregar()}:carregar));
@@ -112,23 +112,47 @@ async function carregar(){
 
 // ---------- mapa ----------
 const GEO_URL='https://raw.githubusercontent.com/codigourbano/distritos-sp/master/distritos-sp.geojson';
+const IBGE_MALHA='https://servicodados.ibge.gov.br/api/v3/malhas/estados/35?intrarregiao=municipio&formato=application/vnd.geo+json&qualidade=intermediaria';
+const IBGE_NOMES='https://servicodados.ibge.gov.br/api/v1/localidades/estados/35/municipios';
+const GSP=['ARUJA','BARUERI','BIRITIBA MIRIM','CAIEIRAS','CAJAMAR','CARAPICUIBA','COTIA','DIADEMA','EMBU DAS ARTES','EMBU-GUACU','FERRAZ DE VASCONCELOS','FRANCISCO MORATO','FRANCO DA ROCHA','GUARAREMA','GUARULHOS','ITAPECERICA DA SERRA','ITAPEVI','ITAQUAQUECETUBA','JANDIRA','JUQUITIBA','MAIRIPORA','MAUA','MOGI DAS CRUZES','OSASCO','PIRAPORA DO BOM JESUS','POA','RIBEIRAO PIRES','RIO GRANDE DA SERRA','SALESOPOLIS','SANTA ISABEL','SANTANA DE PARNAIBA','SANTO ANDRE','SANTOS','BERTIOGA','CUBATAO','GUARUJA','ITANHAEM','MONGAGUA','PERUIBE','PRAIA GRANDE','SAO VICENTE','SAO BERNARDO DO CAMPO','SAO CAETANO DO SUL','SAO LOURENCO DA SERRA','SUZANO','TABOAO DA SERRA','VARGEM GRANDE PAULISTA'];
 const norm=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().trim();
 // bairros que não são distritos oficiais → distrito onde ficam
 const BAIRRO_DISTRITO={'VILA OLIMPIA':'ITAIM BIBI','BROOKLIN':'CAMPO BELO','VILA MADALENA':'PINHEIROS'};
 const CORES=['#c7ddfb','#93c5fd','#3b82f6','#1d4ed8','#172554'];
 let mapa, camada, legenda, geo;
 async function initMapa(){
-  mapa=L.map('mapa',{scrollWheelZoom:false}).setView([-23.6,-46.63],10);
+  mapa=L.map('mapa',{zoomSnap:.25,zoomDelta:.5}).setView([-23.6,-46.63],10);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap',opacity:.5}).addTo(mapa);
   legenda=L.control({position:'bottomright'}); legenda.onAdd=()=>L.DomUtil.create('div','leg'); legenda.addTo(mapa);
-  $('metrica').onchange=pintar;
-  try{ geo=await (await fetch(GEO_URL)).json(); pintar(); }
+  $('metrica').onchange=pintar; botaoVerTudo();
+  try{ geo=await (await fetch(GEO_URL)).json(); pintar();
+    // contornos dos demais municípios da Grande SP (IBGE)
+    const [malha,nomes]=await Promise.all([fetch(IBGE_MALHA),fetch(IBGE_NOMES)].map(async p=>(await p).json()));
+    const nome=Object.fromEntries(nomes.map(m=>[String(m.id),m.nome]));
+    const ids=new Set(nomes.filter(m=>GSP.includes(norm(m.nome))).map(m=>String(m.id)));
+    malha.features.filter(f=>ids.has(f.properties.codarea)).forEach(f=>{f.properties.ds_nome=nome[f.properties.codarea];geo.features.push(f)});
+    geo.completo=true; pintar(); }
   catch(e){ $('mapa').insertAdjacentHTML('beforeend','<p style="padding:10px">Não foi possível carregar os distritos.</p>'); }
+}
+// aproxima nas áreas com dados; só reenquadra quando cidade/região mudam, para não desfazer o zoom manual
+let enquadrado;
+function enquadrar(){
+  const chave=$('cidade').value+'|'+$('regiao').value, agg=porDistrito();
+  if(enquadrado===chave||!geo.completo) return;
+  const b=L.latLngBounds([]); camada.eachLayer(l=>{if(agg[norm(l.feature.properties.ds_nome)]) b.extend(l.getBounds())});
+  if(b.isValid()){ mapa.fitBounds(b,{padding:[10,10]}); enquadrado=chave; }
+}
+// botão para voltar ao enquadramento
+function botaoVerTudo(){
+  const c=L.control({position:'topleft'});
+  c.onAdd=()=>{const d=L.DomUtil.create('button','leg'); d.type='button'; d.textContent='Ver tudo'; d.style.cssText='border:0;cursor:pointer';
+    L.DomEvent.disableClickPropagation(d); d.onclick=()=>{enquadrado=null;enquadrar()}; return d;};
+  c.addTo(mapa);
 }
 function porDistrito(){
   // agrega bairros por distrito (média ponderada pelo nº de anúncios)
   const m=$('metrica').value, acc={};
-  dados.forEach(b=>{ if(b[m]==null||b.n<5) return; const d=BAIRRO_DISTRITO[norm(b.bairro)]||norm(b.bairro);
+  dados.forEach(b=>{ if(b[m]==null||b.n<5) return; const base=norm(b.bairro.split(' · ')[0]), d=BAIRRO_DISTRITO[base]||base;
     const a=acc[d]??={s:0,n:0,bairros:[]}; a.s+=b[m]*b.n; a.n+=b.n; a.bairros.push(b.bairro); });
   Object.values(acc).forEach(a=>a.v=a.s/a.n); return acc;
 }
@@ -146,6 +170,7 @@ function pintar(){
       l.on('click',()=>detalhe(f.properties.ds_nome,a?a.bairros:[f.properties.ds_nome]));
       l.on('mouseover',()=>l.setStyle({weight:2,color:'#111'})); l.on('mouseout',()=>camada.resetStyle(l)); }
   }).addTo(mapa);
+  enquadrar();
   const lim=[vals[0],...q,vals[vals.length-1]];
   legenda.getContainer().innerHTML=vals.length?CORES.map((c,i)=>`<i style="background:${c}"></i>${fmt(lim[i])} – ${fmt(lim[i+1])}`).join('<br>')+'<br><i style="background:#e5e7eb"></i>sem dados':'sem dados';
 }

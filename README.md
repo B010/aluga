@@ -11,6 +11,10 @@ python coletar.py quintoandar   # coleta anúncios reais (~30 min)
 python -m uvicorn app:app --port 8000
 ```
 
+```
+python coletar.py grande_sp     # demais municípios da Grande SP
+```
+
 Abra http://localhost:8000.
 
 ## Fontes

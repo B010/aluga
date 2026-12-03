@@ -89,7 +89,8 @@ def redistribuir() -> dict:
     movidos = removidos = 0
     with con:
         for id_, sub, atual in con.execute(
-                "SELECT id_externo, sub_bairro, bairro FROM anuncios WHERE fonte='quintoandar'").fetchall():
+                "SELECT id_externo, sub_bairro, bairro FROM anuncios WHERE fonte='quintoandar' "
+                "AND COALESCE(regiao,'') NOT LIKE 'GSP%' AND COALESCE(regiao,'')<>'Baixada Santista'").fetchall():
             novo = destino.get(_chave(sub))
             if not novo:
                 con.execute("DELETE FROM anuncios WHERE fonte='quintoandar' AND id_externo=?", (id_,))
